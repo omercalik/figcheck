@@ -14,6 +14,7 @@
     "shim/figcheck-shim.cs",
     "examples/card.html",
     "examples/demo.ts",
+    "docs/benchmarks.md",
     "docs/cli.md",
     "docs/demo.png",
     "SECURITY.md"

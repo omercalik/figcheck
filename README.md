@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="#try-it-locally">Quick start</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="docs/cli.md">CLI reference</a> ·
   <a href="#read-the-report">Report format</a> ·
   <a href="SECURITY.md">Privacy</a> ·
@@ -48,6 +49,19 @@ npm run demo -- --fixed
 ```
 
 The corrected version should have zero changed pixels. Both runs keep their own artifacts in `.figcheck/demo/runs/`. Pixel percentages can vary slightly with font rendering.
+
+## Benchmarks
+
+Across 13 design selections, the output of `spec` contained **97.74% fewer tokens** than the same layers in minified Figma JSON. That saved **2,697,131 tokens** of context in one pass with `o200k_base`. Figcheck extracts a subset of the design data, so use the original JSON when you need every property.
+
+| Task | Observed result |
+| --- | --- |
+| Give a coding assistant a compact UI spec | 2,759,417 → 62,286 tokens across 13 selections |
+| Include layer IDs, positions and dimensions | 182,955 tokens with `--geometry`, a 93.37% reduction |
+| Catch small visual differences | 9 of 13 comparisons passed the global threshold but failed a local check |
+| Repeat a verification | Cache hits finished 20.54 seconds sooner at the median across five matched command groups |
+
+These are results from one anonymized dataset. The token counts measure input size. Actual spending depends on what you send to a model and how it is billed. See [benchmark methods, limitations and a local example](docs/benchmarks.md).
 
 ## Compare your own design
 
