@@ -1,0 +1,49 @@
+# Dependencies and local settings
+node_modules/
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+.DS_Store
+Thumbs.db
+
+# Local usage, browser and test data
+USAGE-REPORT.md
+*.log
+*.log.*
+*.har
+*.trace
+playwright-report/
+test-results/
+coverage/
+
+# Designs, selectors, cached files and verification output
+.figcheck/
+.figcheck-*/
+figcheck-v1/
+figma-map.json
+layer-map.json
+contract.json
+*.contract.json
+verify-report.json
+asset-report.json
+manifest.json
+*__*-full*.json
+*__*-d[0-9]*.json
+runs/
+*.png
+!/docs/demo.png
+*.svg
+
+# Output locations from earlier examples
+/toolbar.txt
+/toolbar.json
+/assets/
+/check/
+/screen/
+/panel/
+/review/

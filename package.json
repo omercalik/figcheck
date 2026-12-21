@@ -1,0 +1,39 @@
+{
+  "name": "figcheck",
+  "version": "0.1.0",
+  "description": "Compare Figma frames with a running UI using DOM measurements and regional pixel diffs.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/omercalik/figcheck.git"
+  },
+  "type": "module",
+  "files": [
+    "src/*.ts",
+    "shim/figcheck",
+    "shim/figcheck-shim.cs",
+    "examples/card.html",
+    "examples/demo.ts",
+    "docs/cli.md",
+    "docs/demo.png",
+    "SECURITY.md"
+  ],
+  "bin": {
+    "figcheck": "./src/cli.ts"
+  },
+  "scripts": {
+    "demo": "node examples/demo.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "pixelmatch": "^6.0.0",
+    "playwright-core": "1.58.2",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^5.7.2"
+  }
+}

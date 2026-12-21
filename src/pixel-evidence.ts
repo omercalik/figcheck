@@ -1,0 +1,122 @@
+import type { BoxRect, DesignContract } from './contract.ts';
+import type { LayerMatchReport } from './layer-match.ts';
+import type { CheckFinding } from './verify.ts';
+
+export interface PixelTarget {
+  id: string;
+  box: BoxRect;
+  borderColor?: string;
+}
+
+export interface PixelEvidence {
+  id: string;
+  box: BoxRect;
+  status: 'identical' | 'below-threshold' | 'changed' | 'partial' | 'unavailable';
+  totalPixels: number;
+  diffPixels: number;
+  differentRgba: number;
+  maskedPixels: number;
+  border?: { expected: number; identical: number; allSides: boolean };
+}
+
+export function pixelTargets(contract: DesignContract, report?: LayerMatchReport): PixelTarget[] {
+  if (!report) return [];
+  const layers = new Map(contract.layers.map(layer => [layer.id, layer]));
+  const targets: PixelTarget[] = [];
+  for (const match of [...report.matches, ...report.combinedText, ...report.measuredGroups]) {
+    const a = match.figmaBox;
+    if (!a || !match.issues.length) continue;
+    const b = match.domBox;
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    const box = { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+    const layer = layers.get(match.figmaId);
+    const aligned = a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+    const borderColor = aligned && layer?.borderWidth === 1 && match.issues.some(i => i.startsWith('border none'))
+      ? layer.borderColor : undefined;
+    targets.push({ id: match.figmaId, box, borderColor });
+  }
+  for (const layer of report.unmatchedFigma) {
+    if (layer.figmaBox) targets.push({ id: layer.figmaId, box: layer.figmaBox });
+  }
+  return targets;
+}
+
+export interface PixelPlane {
+  stride: number;
+  width: number;
+  height: number;
+  reference: Buffer;
+  actual: Buffer;
+  excluded: Uint8Array;
+  changed: Uint8Array;
+}
+
+export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvidence {
+  const { id, box, borderColor } = target;
+  const x0 = Math.max(0, Math.round(box.x));
+  const y0 = Math.max(0, Math.round(box.y));
+  const x1 = Math.min(pixels.width, Math.round(box.x + box.w));
+  const y1 = Math.min(pixels.height, Math.round(box.y + box.h));
+  const partial = x0 !== box.x || y0 !== box.y || x1 !== box.x + box.w || y1 !== box.y + box.h;
+  const edgeColor = borderColor ? Number.parseInt(borderColor.slice(1) + 'ff', 16) : undefined;
+  let top = 0, right = 0, bottom = 0, left = 0;
+  let expected = 0, identical = 0;
+  let totalPixels = 0, diffPixels = 0, differentRgba = 0, maskedPixels = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const p = y * pixels.stride + x;
+      if (pixels.excluded[p]) {
+        maskedPixels++;
+        continue;
+      }
+      totalPixels++;
+      diffPixels += pixels.changed[p] ?? 0;
+      const reference = pixels.reference.readUInt32BE(4 * p);
+      const same = reference === pixels.actual.readUInt32BE(4 * p);
+      if (!same) differentRgba++;
+      if (edgeColor !== reference || (x !== x0 && y !== y0 && x !== x1 - 1 && y !== y1 - 1)) continue;
+      expected++;
+      if (same) identical++;
+      // A flat surface with the expected color is not evidence of a stroke.
+      if (x1 - x0 < 3 || y1 - y0 < 3) continue;
+      const innerX = Math.min(x1 - 2, Math.max(x0 + 1, x));
+      const innerY = Math.min(y1 - 2, Math.max(y0 + 1, y));
+      const inner = 4 * (innerY * pixels.stride + innerX);
+      if (pixels.reference.readUInt32BE(inner) === edgeColor || pixels.actual.readUInt32BE(inner) === edgeColor) continue;
+      if (x === x0) left++;
+      if (x === x1 - 1) right++;
+      if (y === y0) top++;
+      if (y === y1 - 1) bottom++;
+    }
+  }
+  const allSides = Math.min(top, bottom) >= box.w / 2 && Math.min(left, right) >= box.h / 2;
+  return {
+    id, box, totalPixels, diffPixels, differentRgba, maskedPixels,
+    status: !totalPixels ? 'unavailable' : partial || maskedPixels ? 'partial'
+      : diffPixels ? 'changed' : differentRgba ? 'below-threshold' : 'identical',
+    ...(edgeColor !== undefined ? { border: { expected, identical, allSides } } : {}),
+  };
+}
+
+export function reviewPaintFindings(
+  findings: CheckFinding[], report: LayerMatchReport, evidence: PixelEvidence[],
+): void {
+  const byId = new Map(evidence.map(item => [item.id, item]));
+  const matches = new Map(report.matches.map(m => [m.figmaId, m]));
+  for (const finding of findings) {
+    if (finding.level !== 'FAIL' || !finding.figmaId || !finding.issues?.length) continue;
+    const match = matches.get(finding.figmaId);
+    const area = byId.get(finding.figmaId);
+    if (!match || match.method !== 'container-structure' || !match.deltas
+      || Object.values(match.deltas).some(value => value !== 0)
+      || !area || area.status === 'partial' || area.status === 'unavailable') continue;
+    const edge = area.border;
+    if (!edge?.allSides || edge.expected !== edge.identical) continue;
+    const reviewed = finding.issues.filter(issue => issue.startsWith('border none'));
+    if (!reviewed.length) continue;
+    finding.pixelReview = reviewed;
+    if (reviewed.length === finding.issues.length) finding.level = 'WARN';
+    finding.message += ' (border visible in both images: ' + edge.identical + '/' + edge.expected + ' edge pixels)';
+  }
+}
