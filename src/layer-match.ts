@@ -282,8 +282,12 @@ function inspectMatchedPair(
   if (figma.box && figma.kind !== 'root') {
     const d = boxDeltas(figma.box, actualBox);
     const posTol = figma.kind === 'text' ? textGeoTol : geoTol;
-    if (Math.abs(d.dx) > posTol || Math.abs(d.dy) > posTol) {
-      issues.push(`pos (${signed(d.dx)}, ${signed(d.dy)})px (DOM ${actualBox.x},${actualBox.y} vs Figma ${figma.box.x},${figma.box.y})`);
+    // A Figma text box can be wider than its glyphs. Compare the edge or center that the alignment fixes.
+    const anchor = figma.align === 'center' ? 0.5 : figma.align === 'right' ? 1 : 0;
+    const dx = d.dx + d.dw * anchor;
+    if (Math.abs(dx) > posTol || Math.abs(d.dy) > posTol) {
+      const side = figma.align ? figma.align + ' ' : '';
+      issues.push(`pos (${signed(dx)}, ${signed(d.dy)})px (DOM ${side}${actualBox.x + actualBox.w * anchor},${actualBox.y} vs Figma ${side}${figma.box.x + figma.box.w * anchor},${figma.box.y})`);
     }
     if (figma.kind !== 'text' && (Math.abs(d.dw) > geoTol || Math.abs(d.dh) > geoTol)) {
       issues.push(`size ${actualBox.w}x${actualBox.h} (Figma: ${figma.box.w}x${figma.box.h})`);

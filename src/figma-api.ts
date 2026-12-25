@@ -15,6 +15,7 @@ export interface FigmaPaint {
   visible?: boolean;
   opacity?: number;
   color?: FigmaColor;
+  gradientStops?: Array<{ color: FigmaColor }>;
 }
 
 export interface FigmaTypeStyle {

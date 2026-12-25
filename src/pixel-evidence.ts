@@ -6,6 +6,7 @@ export interface PixelTarget {
   id: string;
   box: BoxRect;
   borderColor?: string;
+  outline?: { box: BoxRect; color: string };
 }
 
 export interface PixelEvidence {
@@ -17,6 +18,7 @@ export interface PixelEvidence {
   differentRgba: number;
   maskedPixels: number;
   border?: { expected: number; identical: number; allSides: boolean };
+  outlineVisible?: boolean;
 }
 
 export function pixelTargets(contract: DesignContract, report?: LayerMatchReport): PixelTarget[] {
@@ -32,9 +34,12 @@ export function pixelTargets(contract: DesignContract, report?: LayerMatchReport
     const box = { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
     const layer = layers.get(match.figmaId);
     const aligned = a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-    const borderColor = aligned && layer?.borderWidth === 1 && match.issues.some(i => i.startsWith('border none'))
+    const color = layer?.borderWidth === 1 && match.issues.some(i => i.startsWith('border none'))
       ? layer.borderColor : undefined;
-    targets.push({ id: match.figmaId, box, borderColor });
+    targets.push({
+      id: match.figmaId, box, borderColor: aligned ? color : undefined,
+      ...(color ? { outline: { box: b, color } } : {}),
+    });
   }
   for (const layer of report.unmatchedFigma) {
     if (layer.figmaBox) targets.push({ id: layer.figmaId, box: layer.figmaBox });
@@ -52,8 +57,26 @@ export interface PixelPlane {
   changed: Uint8Array;
 }
 
+// A grid gap or a neighbor can draw the line one pixel outside the element.
+function hasOutline({ box, color }: { box: BoxRect; color: string }, pixels: PixelPlane): boolean {
+  const { x, y, w, h } = box;
+  if (x < 1 || y < 1 || x + w >= pixels.width || y + h >= pixels.height) return false;
+  const expected = Number.parseInt(color.slice(1) + 'ff', 16);
+  const drawn = (px: number, py: number) => {
+    const p = py * pixels.stride + px;
+    return !pixels.excluded[p] && pixels.actual.readUInt32BE(4 * p) === expected;
+  };
+  for (let px = x; px < x + w; px++) {
+    if (!drawn(px, y - 1) || drawn(px, y) || !drawn(px, y + h) || drawn(px, y + h - 1)) return false;
+  }
+  for (let py = y; py < y + h; py++) {
+    if (!drawn(x - 1, py) || drawn(x, py) || !drawn(x + w, py) || drawn(x + w - 1, py)) return false;
+  }
+  return true;
+}
+
 export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvidence {
-  const { id, box, borderColor } = target;
+  const { id, box, borderColor, outline } = target;
   const x0 = Math.max(0, Math.round(box.x));
   const y0 = Math.max(0, Math.round(box.y));
   const x1 = Math.min(pixels.width, Math.round(box.x + box.w));
@@ -96,6 +119,7 @@ export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvi
     status: !totalPixels ? 'unavailable' : partial || maskedPixels ? 'partial'
       : diffPixels ? 'changed' : differentRgba ? 'below-threshold' : 'identical',
     ...(edgeColor !== undefined ? { border: { expected, identical, allSides } } : {}),
+    ...(outline ? { outlineVisible: hasOutline(outline, pixels) } : {}),
   };
 }
 
@@ -108,15 +132,17 @@ export function reviewPaintFindings(
     if (finding.level !== 'FAIL' || !finding.figmaId || !finding.issues?.length) continue;
     const match = matches.get(finding.figmaId);
     const area = byId.get(finding.figmaId);
-    if (!match || match.method !== 'container-structure' || !match.deltas
-      || Object.values(match.deltas).some(value => value !== 0)
+    if (!match || match.method !== 'container-structure'
       || !area || area.status === 'partial' || area.status === 'unavailable') continue;
     const edge = area.border;
-    if (!edge?.allSides || edge.expected !== edge.identical) continue;
+    const unchanged = edge?.allSides && edge.expected === edge.identical;
+    if (!unchanged && !area.outlineVisible) continue;
     const reviewed = finding.issues.filter(issue => issue.startsWith('border none'));
     if (!reviewed.length) continue;
     finding.pixelReview = reviewed;
     if (reviewed.length === finding.issues.length) finding.level = 'WARN';
-    finding.message += ' (border visible in both images: ' + edge.identical + '/' + edge.expected + ' edge pixels)';
+    finding.message += unchanged
+      ? ' (border visible in both images: ' + edge.identical + '/' + edge.expected + ' edge pixels)'
+      : ' (border visible around the element in the app)';
   }
 }

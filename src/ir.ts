@@ -129,28 +129,25 @@ export function rgbaToHex(c: FigmaColor | undefined, opacity = 1): string | unde
   return a < 0.995 ? `${hex}/${Math.round(a * 100)}%` : hex;
 }
 
-function firstVisibleFill(fills: FigmaPaint[] | undefined): { value?: string; hasImage: boolean } {
-  if (!Array.isArray(fills)) return { hasImage: false };
-  const hasImage = fills.some(f => f.visible !== false && f.type === 'IMAGE');
-  for (const f of fills) {
-    if (f.visible === false) continue;
-    if (f.type === 'IMAGE') return { value: 'img', hasImage };
-    if (f.type === 'SOLID') return { value: rgbaToHex(f.color, f.opacity ?? 1), hasImage };
-    if (f.type.startsWith('GRADIENT')) return { value: 'grad', hasImage };
-  }
-  return { hasImage };
+function isOpaque(paint: FigmaPaint): boolean {
+  const colors = paint.gradientStops?.map(stop => stop.color) ?? [paint.color];
+  return (paint.opacity ?? 1) === 1 && colors.every(color => (color?.a ?? 1) === 1);
 }
 
-function firstVisibleStroke(strokes: FigmaPaint[] | undefined, weight: number | undefined): string | undefined {
-  if (!Array.isArray(strokes)) return undefined;
-  for (const s of strokes) {
-    if (s.visible === false) continue;
-    if (s.type === 'SOLID') {
-      const hex = rgbaToHex(s.color, s.opacity ?? 1);
-      if (hex) return `${weight ?? 1}px ${hex}`;
-    }
-  }
-  return undefined;
+// Figma lists paints from bottom to top. A translucent overlay does not replace the opaque paint below it.
+function topPaint(paints: FigmaPaint[] | undefined): { value?: string; hasImage: boolean } {
+  if (!Array.isArray(paints)) return { hasImage: false };
+  const visible = paints.filter(p => p.visible !== false && /^(?:IMAGE|SOLID|GRADIENT)/.test(p.type)).reverse();
+  const hasImage = visible.some(p => p.type === 'IMAGE');
+  const paint = visible.find(isOpaque) ?? visible[0];
+  if (!paint) return { hasImage };
+  if (paint.type === 'IMAGE') return { value: 'img', hasImage };
+  return { value: paint.type === 'SOLID' ? rgbaToHex(paint.color, paint.opacity) : 'grad', hasImage };
+}
+
+function strokeStyle(strokes: FigmaPaint[] | undefined, weight: number | undefined): string | undefined {
+  const { value } = topPaint(strokes);
+  return value?.startsWith('#') ? `${weight ?? 1}px ${value}` : undefined;
 }
 
 const VECTOR_TYPES = new Set(['VECTOR', 'LINE', 'ELLIPSE', 'STAR', 'POLYGON', 'BOOLEAN_OPERATION']);
@@ -203,11 +200,11 @@ export function extractRawIr(node: FigmaNode, opts: ExtractOptions = {}, isRoot 
 
   const mapped = opts.componentMap?.[node.name];
 
-  const paint = firstVisibleFill(node.fills);
+  const paint = topPaint(node.fills);
   const imageLeaf = paint.hasImage && node.type !== 'TEXT' && !node.children?.some(c => c.visible !== false);
   if (imageLeaf || isVectorLeaf(node)) {
     const fill = paint;
-    const strokeFill = firstVisibleFill(node.strokes);
+    const strokeFill = topPaint(node.strokes);
     const c = fill.value ?? strokeFill.value;
     const rendered = node.absoluteRenderBounds;
     const clipped = b && rendered && rendered.width > 0 && rendered.height > 0
@@ -239,7 +236,7 @@ export function extractRawIr(node: FigmaNode, opts: ExtractOptions = {}, isRoot 
     const letterSpacing = st.letterSpacing ?? 0;
     const spacing = letterSpacing ? ' ls:' + Number(letterSpacing.toFixed(2)) : '';
     const t = `${fontFamily} ${fontSize}${lh} w${fontWeight}${spacing}`;
-    const c = firstVisibleFill(node.fills).value;
+    const c = topPaint(node.fills).value;
     const align = st.textAlignHorizontal && st.textAlignHorizontal !== 'LEFT'
       ? st.textAlignHorizontal[0]?.toLowerCase()
       : undefined;
@@ -306,7 +303,7 @@ export function extractRawIr(node: FigmaNode, opts: ExtractOptions = {}, isRoot 
   }
 
   if (paint.value) out.bg = paint.value;
-  const bd = firstVisibleStroke(node.strokes, node.strokeWeight);
+  const bd = strokeStyle(node.strokes, node.strokeWeight);
   if (bd) out.bd = bd;
   if (node.cornerRadius && node.cornerRadius > 0) out.r = Math.round(node.cornerRadius);
   if (node.opacity !== undefined && node.opacity < 0.995) out.op = Number(node.opacity.toFixed(2));

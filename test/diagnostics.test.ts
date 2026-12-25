@@ -138,11 +138,11 @@ function png(replace?: (x: number, y: number) => number | undefined) {
   return PNG.sync.write(image);
 }
 
-function borderResult() {
+function borderResult(domBox = box) {
   const contract = page();
   contract.layers.push({ ...field, bg: undefined, radius: undefined, padding: undefined });
   const { findings, layerMatching } = evaluateVerification(contract, {
-    elements: [root, wrapper], rootWidth: 96, rootHeight: 48, colors: [], texts: [], fontFamilies: [],
+    elements: [root, { ...wrapper, box: domBox }], rootWidth: 96, rootHeight: 48, colors: [], texts: [], fontFamilies: [],
     clippedTextCount: 0, horizontalScroll: false, mediaTallerThanParent: 0,
   });
   assert.ok(layerMatching);
@@ -183,6 +183,18 @@ test('one changed edge pixel, a mask, a clipped area or a flat fill cannot clear
     reviewPaintFindings(findings, layerMatching, visual.layerEvidence);
     assert.equal(finding.level, 'FAIL');
   }
+});
+
+test('a line around a slightly smaller element replaces its border only when all four sides are drawn', t => {
+  const dir = workspace(t);
+  const { findings, finding, targets, layerMatching } = borderResult({ x: 9, y: 9, w: 78, h: 30 });
+  const review = (image: Buffer) => {
+    reviewPaintFindings(findings, layerMatching, comparePngBuffers(png(), image, dir, { evidenceTargets: targets }).layerEvidence);
+    return finding.level;
+  };
+  assert.equal(review(png((x) => x === 87 ? 0xffffffff : undefined)), 'FAIL');
+  assert.equal(review(png(() => 0x5f6369ff)), 'FAIL');
+  assert.equal(review(png()), 'WARN');
 });
 
 test('border evidence does not clear independent spacing or explicitly bound checks', t => {

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 import { buildDesignContract, type ContractLayer } from '../src/contract.ts';
 import { diffRawIr } from '../src/diff.ts';
-import { fetchFigmaImages, fetchFigmaNode, type FigmaNode } from '../src/figma-api.ts';
+import { fetchFigmaImages, fetchFigmaNode, type FigmaNode, type FigmaPaint } from '../src/figma-api.ts';
 import { collapseRepeats, collectAssets, extractRawIr, renderDsl } from '../src/ir.ts';
 import { checkTextStyleIssues, matchFigmaLayersToDom, type DomElementSample } from '../src/layer-match.ts';
 import { parseArgs, parseWidths } from '../src/options.ts';
@@ -349,6 +349,35 @@ test('shared shifts are summarized once and retain independent width, color and 
   assert.ok(result.findings.some(f => f.message.includes('size 96x20')));
   assert.ok(result.findings.some(f => f.message.includes('font-weight') && f.message.includes('color')));
   assert.equal(result.layerMatching?.matches.filter(m => m.deltas?.dy === 32).length, 3);
+});
+
+test('text position follows the design alignment instead of the left edge of a wide text box', () => {
+  const issuesFor = (align: string, x: number) => {
+    const contract = buildDesignContract('file', 'panel', { k: 'box', id: 'panel', name: 'Panel', x: 0, y: 0, w: 400, h: 240,
+      kids: [extractRawIr({ id: 'title', name: 'Title', type: 'TEXT', characters: 'Status', style: { textAlignHorizontal: align },
+        absoluteBoundingBox: { x: 20, y: 10, width: 100, height: 20 } }) ?? assert.fail()] });
+    const dom: DomElementSample = { ...left, text: 'Status', box: { x, y: 10, w: 40, h: 20 } };
+    const match = matchFigmaLayersToDom(contract.layers, [root, dom], { viewport }).report.matches.find(m => m.figmaId === 'title');
+    return match?.issues.filter(issue => issue.startsWith('pos '));
+  };
+  assert.deepEqual(issuesFor('CENTER', 50), []);
+  assert.deepEqual(issuesFor('RIGHT', 80), []);
+  assert.deepEqual(issuesFor('LEFT', 20), []);
+  assert.deepEqual(issuesFor('CENTER', 20), ['pos (-30, +0)px (DOM center 40,10 vs Figma center 70,10)']);
+  assert.equal(issuesFor('LEFT', 50)?.length, 1);
+});
+
+test('stacked paints use the topmost opaque layer and ignore a translucent overlay', () => {
+  const paint = (value: number, opacity = 1) => ({ type: 'SOLID', opacity, color: { r: value, g: value, b: value } });
+  const style = (fills: FigmaPaint[], strokes: FigmaPaint[]) => {
+    const node = extractRawIr({ id: 'p', name: 'Panel', type: 'FRAME', fills, strokes, strokeWeight: 1 });
+    assert.ok(node?.k === 'box');
+    return [node.bg, node.bd];
+  };
+  assert.deepEqual(style([paint(0), paint(1)], [paint(0), paint(1)]), ['#ffffff', '1px #ffffff']);
+  assert.deepEqual(style([paint(1), paint(0, 0.1)], [paint(1), { ...paint(0), visible: false }]), ['#ffffff', '1px #ffffff']);
+  const fade = { type: 'GRADIENT_LINEAR', gradientStops: [{ color: { r: 0, g: 0, b: 0, a: 0 } }] };
+  assert.deepEqual(style([paint(1), fade], [paint(0, 0.5)]), ['#ffffff', '1px #000000/50%']);
 });
 
 test('typography uses actual families, single weight steps, letter spacing and line height', () => {

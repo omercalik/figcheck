@@ -19,6 +19,7 @@ export interface ContractLayer {
   component?: { id: string; name: string; instanceId: string };
   box?: BoxRect;
   text?: string;
+  align?: 'center' | 'right';
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;
@@ -240,6 +241,7 @@ export function buildDesignContract(
             component,
             ...(box ? { box } : {}),
             text: n.txt,
+            ...(n.a === 'c' ? { align: 'center' } : n.a === 'r' ? { align: 'right' } : {}),
             ...style,
           });
         }
