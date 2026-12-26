@@ -14,6 +14,7 @@
     "shim/figcheck-shim.cs",
     "examples/card.html",
     "examples/demo.ts",
+    "examples/accuracy.ts",
     "docs/benchmarks.md",
     "docs/cli.md",
     "docs/demo.png",
@@ -24,6 +25,7 @@
   },
   "scripts": {
     "demo": "node examples/demo.ts",
+    "benchmark": "node examples/accuracy.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

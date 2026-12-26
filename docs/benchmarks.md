@@ -6,6 +6,36 @@ We measured the token count of a design spec, the local differences a page-wide 
 
 The public results contain aggregate counts from one private design file and local test runs. The design links, identifiers, labels, commands, page addresses, screenshots and individual timings stay private. The [README demo](../examples/demo.ts) uses invented data.
 
+## Offline accuracy benchmark
+
+After the [local setup](../README.md#try-it-locally), run `npm run benchmark`. This command needs Chromium but no Figma account, application server or private design. It creates a fresh directory under `.figcheck/accuracy/` and prints its path. Keep the reports local. It never reads or writes an accepted baseline.
+
+The [labeled cases](../examples/accuracy.ts) define expected layers and deliberate changes separately from the verifier. A browser renders a local reference for each layout, then the normal verification path captures each implementation in Chromium with the default pixel thresholds. No live design export or human review is implied.
+
+| Layout | Clean controls | Deliberate defects |
+| --- | ---: | --- |
+| Inbox | 1 | Incorrect badge padding, fill, radius or position |
+| Menu | 1 | Wrong arrow color, direction or position |
+| Calendar | 1 | Missing frame, broken internal divider on the frameless grid |
+| Traffic chart | 1 | Offscreen trace, short fragment |
+| Shelf | 1 | Narrow, displaced or missing item |
+
+Each case contributes once to `summary.json`. For the 5 clean cases, any FAIL is a false positive (FP), otherwise the case is a true negative (TN). For the 14 changed cases, a true positive (TP) requires a failure for the intended defect. An unrelated failure does not prevent a false negative (FN). The report gives recall (TP divided by 14) and the false positive rate (FP divided by 5). `flaggedDefects` counts changed screens with any failure, including failures unrelated to the intended defect. For example, an existing frame failure cannot identify a newly broken divider. It also records failure counts and checks diagnostic evidence for grouping, fallback fonts, nested labels and signal coverage. A mismatch or missing evidence sets a nonzero exit status. A runtime error stops the command.
+
+These are synthetic regression controls. They are independent of the private design used below, but they exercise known failure modes. They do not estimate accuracy across arbitrary products. Review the per-case JSON and images before drawing conclusions from the totals.
+
+### Local comparison
+
+The same 19 cases ran on Windows with Node.js 24.17.0, Playwright Core 1.58.2 and Chromium. We ran the same benchmark script against the source at [25225b5](https://github.com/omercalik/figcheck/commit/25225b578c7a7802693c61debae4c45742bf9cbb) and the verifier with the four checks above. For each case, the reference, implementation and pixel diff PNGs were byte-for-byte identical across runs.
+
+| Measure | 25225b5 | With the new checks |
+| --- | ---: | ---: |
+| Clean screens with a false alarm | 2 of 5 | 0 of 5 |
+| Changed screens with any failure | 12 of 14 | 14 of 14 |
+| Changed screens with the intended failure | 8 of 14 | 14 of 14 |
+
+The two clean screens that previously failed contained a nested badge and an arrow rendered in a fallback font. The earlier verifier raised unrelated failures for three badge style changes and a broken divider. It did not flag the two incomplete traces. The new verifier identified all six intended failures. A correct diagnosis can still appear alongside other findings. These counts do not measure the fraction of individual findings that are correct.
+
 ## Design context
 
 We counted 13 distinct selections, including five frames and eight regions inside frames. Each comparison used the same version and the same root node for both representations. For a selected region, the baseline contains only that region's subtree.

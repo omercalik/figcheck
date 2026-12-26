@@ -6,6 +6,8 @@ export interface PixelTarget {
   id: string;
   box: BoxRect;
   borderColor?: string;
+  symbolColor?: string;
+  gridCell?: boolean;
   outline?: { box: BoxRect; color: string };
 }
 
@@ -19,6 +21,7 @@ export interface PixelEvidence {
   maskedPixels: number;
   border?: { expected: number; identical: number; allSides: boolean };
   outlineVisible?: boolean;
+  symbolVisible?: boolean;
 }
 
 export function pixelTargets(contract: DesignContract, report?: LayerMatchReport): PixelTarget[] {
@@ -38,7 +41,13 @@ export function pixelTargets(contract: DesignContract, report?: LayerMatchReport
       ? layer.borderColor : undefined;
     targets.push({
       id: match.figmaId, box, borderColor: aligned ? color : undefined,
+      ...(layer?.kind === 'text' && layer.color && /^[▾▼⌄⌃▲▴›‹→←↑↓]$/u.test(layer.text ?? '')
+        && box.w <= 32 && box.h <= 32 && Math.abs(a.x + a.w / 2 - b.x - b.w / 2) <= 1
+        && Math.abs(a.y + a.h / 2 - b.y - b.h / 2) <= 1 ? { symbolColor: layer.color } : {}),
       ...(color ? { outline: { box: b, color } } : {}),
+      ...(color && match.method === 'container-structure' && match.issues.length === 1
+        && Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2
+        && Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2 ? { gridCell: true } : {}),
     });
   }
   for (const layer of report.unmatchedFigma) {
@@ -83,6 +92,16 @@ export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvi
   const y1 = Math.min(pixels.height, Math.round(box.y + box.h));
   const partial = x0 !== box.x || y0 !== box.y || x1 !== box.x + box.w || y1 !== box.y + box.h;
   const edgeColor = borderColor ? Number.parseInt(borderColor.slice(1) + 'ff', 16) : undefined;
+  const ink = target.symbolColor ? Number.parseInt(target.symbolColor.slice(1) + 'ff', 16) : undefined;
+  let designInk = 0, renderedInk = 0, alignedInk = true;
+  function nearbyInk(image: Buffer, x: number, y: number) {
+    for (let row = Math.max(y0, y - 1); row <= Math.min(y1 - 1, y + 1); row++) {
+      for (let col = Math.max(x0, x - 1); col <= Math.min(x1 - 1, x + 1); col++) {
+        if (image.readUInt32BE(4 * (row * pixels.stride + col)) === ink) return true;
+      }
+    }
+    return false;
+  }
   let top = 0, right = 0, bottom = 0, left = 0;
   let expected = 0, identical = 0;
   let totalPixels = 0, diffPixels = 0, differentRgba = 0, maskedPixels = 0;
@@ -96,7 +115,14 @@ export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvi
       totalPixels++;
       diffPixels += pixels.changed[p] ?? 0;
       const reference = pixels.reference.readUInt32BE(4 * p);
-      const same = reference === pixels.actual.readUInt32BE(4 * p);
+      const actual = pixels.actual.readUInt32BE(4 * p);
+      if (ink !== undefined) {
+        if (reference === ink) designInk++;
+        if (actual === ink) renderedInk++;
+        if (reference === ink && actual !== ink && !nearbyInk(pixels.actual, x, y)) alignedInk = false;
+        if (actual === ink && reference !== ink && !nearbyInk(pixels.reference, x, y)) alignedInk = false;
+      }
+      const same = reference === actual;
       if (!same) differentRgba++;
       if (edgeColor !== reference || (x !== x0 && y !== y0 && x !== x1 - 1 && y !== y1 - 1)) continue;
       expected++;
@@ -120,6 +146,8 @@ export function measurePixels(target: PixelTarget, pixels: PixelPlane): PixelEvi
       : diffPixels ? 'changed' : differentRgba ? 'below-threshold' : 'identical',
     ...(edgeColor !== undefined ? { border: { expected, identical, allSides } } : {}),
     ...(outline ? { outlineVisible: hasOutline(outline, pixels) } : {}),
+    ...(ink !== undefined ? { symbolVisible: alignedInk && Math.min(designInk, renderedInk) > 0
+      && Math.max(designInk, renderedInk) < totalPixels / 2 } : {}),
   };
 }
 
@@ -132,8 +160,16 @@ export function reviewPaintFindings(
     if (finding.level !== 'FAIL' || !finding.figmaId || !finding.issues?.length) continue;
     const match = matches.get(finding.figmaId);
     const area = byId.get(finding.figmaId);
-    if (!match || match.method !== 'container-structure'
-      || !area || area.status === 'partial' || area.status === 'unavailable') continue;
+    if (!match || !area || area.status === 'partial' || area.status === 'unavailable') continue;
+    if (finding.category === 'typography' && match.method === 'text-geometry' && match.confidence !== 'low'
+      && match.issues.length === 1 && match.issues[0]?.startsWith('font-family ')
+      && area.symbolVisible && area.diffPixels <= 3 && area.diffPixels * 100 <= 3 * area.totalPixels) {
+      finding.pixelReview = [...finding.issues];
+      finding.level = 'WARN';
+      finding.message += ' (arrow visible in both images, ' + area.diffPixels + ' changed pixels)';
+      continue;
+    }
+    if (match.method !== 'container-structure') continue;
     const edge = area.border;
     const unchanged = edge?.allSides && edge.expected === edge.identical;
     if (!unchanged && !area.outlineVisible) continue;

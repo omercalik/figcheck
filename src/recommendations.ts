@@ -10,14 +10,18 @@ const advice = {
   target: 'Check the target bounds, overflow and available space at this viewport.',
   shift: 'Inspect the parent offset before changing its children.',
   geometry: 'Check dimensions, alignment and spacing on the enclosing layout.',
+  grid: 'Check the outer frame. Internal dividers are intact.',
+  divider: 'Inspect the indicated row or column divider for gaps or color changes.',
   style: 'Compare the painted control and its computed styles with the design.',
   typography: 'Check the rendered font and shared text styles.',
   content: 'Compare the label, locale and selected UI state.',
   dynamic: 'Repeat with matching data and UI state. Check layout separately.',
+  signal: 'Check trace color and coverage after the drawing is ready.',
   match: 'Confirm the layer with --layer-map before editing CSS.',
   media: 'Inspect the icon or graphic and its visible bounds.',
   visual: 'Inspect the highlighted area in regions.png and compare.png.',
   border: 'Check which element draws the visible border before adding another one.',
+  symbol: 'Review the fallback font for the visible arrow.',
   identical: 'The images match here. Confirm the computed style before changing CSS.',
 };
 
@@ -43,9 +47,12 @@ export interface Recommendation {
 }
 
 function actionFor(finding: CheckFinding, match: LayerMatchEntry | undefined, dynamic: boolean, area?: PixelEvidence): Action {
+  if (finding.grid) return 'grid';
+  if (finding.detail === 'divider') return 'divider';
+  if (finding.detail === 'signal') return 'signal';
   if (finding.detail === 'binding') return 'binding';
   if (finding.category === 'layout' || finding.category === 'responsive') return 'target';
-  if (finding.level === 'WARN' && finding.pixelReview) return 'border';
+  if (finding.level === 'WARN' && finding.pixelReview) return finding.category === 'typography' ? 'symbol' : 'border';
   if (finding.detail === 'shift') return 'shift';
   if (finding.category === 'visual') return dynamic ? 'dynamic' : 'visual';
   if (finding.category === 'text') return dynamic ? 'dynamic' : 'content';
@@ -60,9 +67,9 @@ function actionFor(finding: CheckFinding, match: LayerMatchEntry | undefined, dy
 function priorityFor(
   action: Action, match: LayerMatchEntry | undefined, area: PixelEvidence | undefined,
 ): Priority {
-  if (action === 'border' || action === 'identical') return 'review';
-  if (action === 'binding' || action === 'target') return 'fix';
-  if (action === 'match' || action === 'dynamic' || action === 'visual' || match?.confidence === 'low') return 'inspect';
+  if (action === 'border' || action === 'symbol' || action === 'identical') return 'review';
+  if (action === 'binding' || action === 'target' || action === 'grid' || action === 'divider') return 'fix';
+  if (action === 'signal' || action === 'match' || action === 'dynamic' || action === 'visual' || match?.confidence === 'low') return 'inspect';
   if (match?.method === 'attribute' || match?.method === 'layer-map') return 'fix';
   if (area && area.status !== 'changed') return 'inspect';
   return match?.confidence === 'high' || (match && area?.status === 'changed') ? 'fix' : 'inspect';
@@ -89,7 +96,9 @@ export function buildRecommendations(
   for (const [index, finding] of findings.entries()) {
     if (finding.known || (finding.level !== 'FAIL' && !finding.pixelReview)) continue;
     for (const id of finding.missingLayerIds ?? [finding.figmaId]) {
-      const component = componentFor(id ? layers.get(id) : undefined);
+      const component = finding.grid
+        ? { id: 'grid:' + finding.grid.id, instanceId: finding.grid.id, name: finding.grid.columns + 'x' + finding.grid.rows + ' grid' }
+        : componentFor(id ? layers.get(id) : undefined);
       const match = id ? matches.get(id) : undefined;
       const area = id ? pixels.get(id) : undefined;
       const changing = id ? dynamic.has(id) : Boolean(visual && !visual.sizeMismatch
@@ -118,7 +127,7 @@ export function buildRecommendations(
     }
   }
   const rank = { fix: 0, inspect: 1, review: 2 };
-  const order: Action[] = ['binding', 'target', 'shift', 'geometry', 'style', 'typography', 'content', 'media', 'visual', 'dynamic', 'match', 'border', 'identical'];
+  const order: Action[] = ['binding', 'target', 'shift', 'geometry', 'grid', 'divider', 'style', 'typography', 'content', 'media', 'visual', 'signal', 'dynamic', 'match', 'border', 'symbol', 'identical'];
   return [...grouped.values()].sort((a, b) => rank[a.priority] - rank[b.priority]
     || order.indexOf(a.action) - order.indexOf(b.action)
     || b.instanceIds.length - a.instanceIds.length || b.layerIds.length - a.layerIds.length

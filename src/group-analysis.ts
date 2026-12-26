@@ -50,12 +50,13 @@ export function measureGroups(
   children: Map<string, ContractLayer[]>,
   resolved: Map<string, Resolved>,
   parents: Map<number, number | undefined>,
+  flattenedLabels?: ReadonlySet<string>,
 ): MeasuredGroup[] {
   const groups: MeasuredGroup[] = [];
   for (const group of containers) {
     if (!group.box || resolved.has(group.id)) continue;
     const kids = children.get(group.id) ?? [];
-    if (kids.length < 2) continue;
+    if (kids.length < 2 && !flattenedLabels?.has(group.id)) continue;
     const pairs = kids.flatMap(kid => resolved.get(kid.id)?.match ?? []);
     const figmaBoxes = kids.flatMap(kid => kid.box ?? []);
     if (pairs.length !== kids.length || figmaBoxes.length !== kids.length) continue;
@@ -93,7 +94,7 @@ export function measureGroups(
     const unverifiedStyles = [
       group.bg && 'background', group.borderWidth && 'border', group.radius && 'radius',
       group.opacity !== undefined && group.opacity !== 1 && 'opacity',
-      group.padding?.some(p => p !== 0) && 'padding', group.gap && 'gap',
+      group.padding?.some(p => p !== 0) && 'padding', kids.length > 1 && group.gap && 'gap',
     ].filter((s): s is string => typeof s === 'string');
     groups.push({
       figmaId: group.id, figmaName: group.name, figmaPath: group.path, method: 'children-union',

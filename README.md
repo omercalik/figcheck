@@ -63,6 +63,8 @@ Across 13 design selections, the output of `spec` contained **97.74% fewer token
 
 These are results from one anonymized dataset. The token counts measure input size. Actual spending depends on what you send to a model and how it is billed. See [benchmark methods, limitations and a local example](docs/benchmarks.md).
 
+Run `npm run benchmark` to measure false alarms and missed defects on five synthetic layouts. [See the labeled cases and scoring rules](docs/benchmarks.md#offline-accuracy-benchmark).
+
 ## Compare your own design
 
 1. Set `FIGMA_ACCESS_TOKEN` in your environment using a [Figma personal access token](https://developers.figma.com/docs/rest-api/authentication/) with read access to the design. Keep it out of commands and source files.
@@ -91,6 +93,8 @@ The default pixel limit is 15% globally and in each 128 × 128 tile. Named regio
 ## Read the report
 
 Start with the component recommendations. `FIX` points to a specific mismatch. `INSPECT` flags an uncertain match or an area to check visually. `REVIEW` identifies cases where the DOM measurements and local pixels tell different stories.
+
+Figcheck can measure a transparent group from a single painted label. It reviews small arrow font differences against the screenshots, groups repeated grid perimeter failures and checks the coverage of signal graphics. [See the evidence requirements and limits](docs/cli.md#local-pixel-evidence).
 
 Match confidence describes how sure Figcheck is that it found the right element. An exact match can still have the wrong color or size. For repeated elements, use `data-figma-id` or a [layer map](docs/cli.md#explicit-bindings) to make the relationship explicit.
 

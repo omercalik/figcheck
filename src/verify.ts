@@ -12,12 +12,13 @@ import {
   type LayerMatchReport,
 } from './layer-match.ts';
 import { comparePngBuffers, type NamedBox, type VisualDiffResult, type VisualOptions } from './png-diff.ts';
-import { dynamicAreas } from './dynamic.ts';
+import { dynamicAreas, signalFindings } from './dynamic.ts';
 import { buildRecommendations, type Recommendation } from './recommendations.ts';
 import { pixelTargets, reviewPaintFindings } from './pixel-evidence.ts';
 import { applyBaseline, checkBaselineTarget } from './baseline.ts';
 import { publicUrl } from './usage-log.ts';
 import { randomUUID } from 'node:crypto';
+import { reviewGridBorders, type GridFrame } from './grid-borders.ts';
 
 export interface VerifyOptions {
   appUrl: string;
@@ -43,7 +44,8 @@ export interface CheckFinding {
   level: 'PASS' | 'WARN' | 'FAIL';
   category: 'layout' | 'typography' | 'color' | 'text' | 'layer' | 'visual' | 'responsive';
   message: string;
-  detail?: 'shift' | 'group' | 'unmatched' | 'binding';
+  detail?: 'shift' | 'group' | 'unmatched' | 'binding' | 'divider' | 'signal';
+  grid?: GridFrame;
   missingLabels?: string[];
   missingLayerIds?: string[];
   issues?: string[];
@@ -779,7 +781,8 @@ export function evaluateVerification(
       findings.push({
         level: group.issues.length ? 'FAIL' : 'WARN', category: 'layer', detail: 'group', figmaId: group.figmaId,
         message: 'Group "' + group.figmaName + '" [' + group.figmaId + '] measured from ' + group.childIds.length
-          + ' children: ' + (group.issues.join(', ') || 'bounds within tolerance, no separate DOM match') + unverified
+          + (group.childIds.length === 1 ? ' child: ' : ' children: ')
+          + (group.issues.join(', ') || 'bounds within tolerance, no separate DOM match') + unverified
           + (group.flattenedParent ? ' (next to inferred parent, bounds only)' : ''),
       });
     }
@@ -980,8 +983,12 @@ export async function runVerify(contract: DesignContract, opts: VerifyOptions): 
         ...opts.visualOptions, maxDiff, evidenceTargets: pixelTargets(contract, layerMatching),
         dynamicAreas: dynamicAreas(contract, opts.dynamicRegions),
       });
-      if (layerMatching && imageSource.startsWith('versioned-') && !visual.sizeMismatch) {
-        reviewPaintFindings(findings, layerMatching, visual.layerEvidence);
+      if (imageSource.startsWith('versioned-') && !visual.sizeMismatch) {
+        if (layerMatching) {
+          reviewPaintFindings(findings, layerMatching, visual.layerEvidence);
+          reviewGridBorders(findings, visual.gridBorders ?? []);
+        }
+        findings.push(...signalFindings(visual));
       }
       const failures = visual.tiles.filter(t => t.status === 'FAIL');
       const regionFailures = visual.regions.filter(t => t.status === 'FAIL');
@@ -1083,8 +1090,19 @@ export function formatVerifyReport(report: VerifyReport, allFindings = false): s
   const matches = new Map([...(report.layerMatching?.matches ?? []), ...(report.layerMatching?.combinedText ?? [])]
     .map(m => [m.figmaId, m]));
   let skipped = 0;
+  const printedGrids = new Set<string>();
   for (const f of report.findings) {
     if (!allFindings && f.known && f.category !== 'visual') continue;
+    if (!allFindings && f.grid) {
+      const { id, columns, rows } = f.grid;
+      if (!printedGrids.has(id)) {
+        printedGrids.add(id);
+        const count = report.findings.filter(item => item.grid?.id === id && !item.known).length;
+        lines.push('[FAIL] (grid) ' + columns + 'x' + rows + ' [' + id + '] outer frame differs ('
+          + count + ' cell findings, internal dividers intact). Use --all-findings for details.');
+      }
+      continue;
+    }
     if (!allFindings && f.level === 'FAIL' && (f.category === 'layer' || f.category === 'typography')) {
       const key = f.detail ?? f.category;
       const count = (counts.get(key) ?? 0) + 1;

@@ -1033,6 +1033,33 @@ export function matchFigmaLayersToDom(
     }
   }
 
+  // A single painted label can absorb a transparent design group with identical bounds.
+  const flattenedLabels = new Set<string>();
+  for (const group of containerLayers) {
+    const found = matchedByFigmaId.get(group.id);
+    if (!found || found.match.method !== 'container-structure' || found.match.confidence !== 'high') continue;
+    const { dom, match } = found;
+    const kids = directChildren.get(group.id);
+    const child = kids?.[0];
+    if (!group.box || !child?.box || kids?.length !== 1 || child.kind !== 'container'
+      || matchedByFigmaId.has(child.id) || directChildren.has(child.id)) continue;
+    if (group.bg || group.borderColor || group.borderWidth || group.radius || group.padding?.some(p => p !== 0)
+      || (group.opacity ?? 1) !== 1 || group.directTexts?.length) continue;
+    if (!child.bg || !child.labelText || child.labelText !== group.labelText
+      || child.directTexts?.length !== 1 || child.directTexts[0] !== child.labelText) continue;
+    if (dom.text !== child.labelText || dom.figmaId || dom.figmaName || combined.has(dom.domIndex)
+      || domChildren.has(dom.domIndex) || dom.parentDomIndex === undefined) continue;
+    if (boxIoU(group.box, child.box) !== 1 || !match.deltas
+      || Object.values(match.deltas).some(d => Math.abs(d) > 1)) continue;
+    const samePadding = child.padding?.some(p => p > 0) && child.padding.every((p, i) => p === dom.padding?.[i]);
+    if (dom.bgHex !== child.bg && !samePadding) continue;
+
+    matchedByFigmaId.delete(group.id);
+    owners.delete(dom.domIndex);
+    lockMatch(child, dom, 'container-structure', match.score);
+    flattenedLabels.add(group.id);
+  }
+
   // Resolve paint only after all bindings are known. The wrapper still owns geometry and descendants.
   for (const [id, { dom, match }] of matchedByFigmaId) {
     const layer = figmaById.get(id);
@@ -1043,7 +1070,7 @@ export function matchFigmaLayersToDom(
     match.issues = inspectMatchedPair(layer, source, match.method);
   }
 
-  const measuredGroups = measureGroups(containerLayers, directChildren, matchedByFigmaId, parentByDomIndex);
+  const measuredGroups = measureGroups(containerLayers, directChildren, matchedByFigmaId, parentByDomIndex, flattenedLabels);
   const measuredIds = new Set(measuredGroups.map(g => g.figmaId));
   const commonShifts = findCommonShifts(layers, matchedByFigmaId, parentByDomIndex);
   const matches: LayerMatchEntry[] = [];

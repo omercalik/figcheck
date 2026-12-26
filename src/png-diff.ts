@@ -4,7 +4,8 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 import type { BoxRect } from './contract.ts';
-import type { DynamicArea } from './dynamic.ts';
+import { measureSignal, type DynamicArea, type SignalEvidence } from './dynamic.ts';
+import { measureGridBorders, type GridBorder } from './grid-borders.ts';
 import { measurePixels, type PixelEvidence, type PixelTarget } from './pixel-evidence.ts';
 
 export interface NamedBox extends BoxRect {
@@ -50,8 +51,9 @@ export interface VisualDiffResult {
   tiles: RegionResult[];
   regions: RegionResult[];
   layerEvidence: PixelEvidence[];
+  gridBorders?: GridBorder[];
   dynamic: {
-    areas: Array<DynamicArea & { totalPixels: number; diffPixels: number }>;
+    areas: Array<DynamicArea & { totalPixels: number; diffPixels: number; signal?: SignalEvidence }>;
     totalPixels: number;
     diffPixels: number;
     otherPixels: number;
@@ -182,6 +184,10 @@ export function comparePngBuffers(
       diffPixels++;
     }
   }
+  const plane = {
+    stride: w, width: Math.min(figmaRaw.width, implRaw.width), height: Math.min(figmaRaw.height, implRaw.height),
+    reference: figmaPadded.data, actual: implPadded.data, excluded, changed,
+  };
   const dynamicMap = new Uint8Array(w * h);
   let dynamicPixels = 0, dynamicDiff = 0;
   const areas = (options.dynamicAreas ?? []).map(area => {
@@ -201,7 +207,8 @@ export function comparePngBuffers(
         dynamicDiff += changed[p] ?? 0;
       }
     }
-    return { ...area, totalPixels: count, diffPixels: different };
+    const signal = measureSignal(area, plane);
+    return { ...area, totalPixels: count, diffPixels: different, ...(signal ? { signal } : {}) };
   });
   const otherPixels = totalPixels - dynamicPixels;
   const otherDiffPixels = diffPixels - dynamicDiff;
@@ -235,10 +242,6 @@ export function comparePngBuffers(
     }
   }
   const regions = (options.regions ?? []).map(measure);
-  const plane = {
-    stride: w, width: Math.min(figmaRaw.width, implRaw.width), height: Math.min(figmaRaw.height, implRaw.height),
-    reference: figmaPadded.data, actual: implPadded.data, excluded, changed,
-  };
   const layerEvidence = (options.evidenceTargets ?? []).map(target => measurePixels(target, plane));
   const diffPercent = Number((diffPixels * 100 / totalPixels).toFixed(2));
   const comparePng = buildSideBySide(figmaPadded, implPadded, diffPng);
@@ -277,6 +280,7 @@ export function comparePngBuffers(
     tiles,
     regions,
     layerEvidence,
+    gridBorders: measureGridBorders(options.evidenceTargets ?? [], plane),
     dynamic: {
       areas, totalPixels: dynamicPixels, diffPixels: dynamicDiff, otherPixels, otherDiffPixels,
       otherDiffPercent: otherPixels ? Number((otherDiffPixels * 100 / otherPixels).toFixed(2)) : null,
