@@ -82,6 +82,7 @@ To check a single component, add `--only "Toolbar"` and point `--selector` at th
 | Identify changing content while keeping it in the score | `--dynamic "Clock"` |
 | Exclude a region from the pixel score | `--mask "Avatar"` |
 | Check clipping and overflow at other widths | `--widths 390,768,1440` |
+| Wait until the data is on the page | [`--wait-for ".alarm-row"`](docs/cli.md#waiting-for-data) |
 | Inspect layout and styles without taking screenshots | `--no-visual` |
 | Fail only on differences that an accepted report does not contain | [`--baseline .figcheck/accepted/report.json`](docs/cli.md#accepting-known-differences) |
 

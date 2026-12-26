@@ -25,6 +25,7 @@ export interface VerifyOptions {
   outDir: string;
   widths?: number[];
   waitMs?: number;
+  waitFor?: string;
   noVisual?: boolean;
   refresh?: boolean;
   offline?: boolean;
@@ -575,6 +576,21 @@ async function extractDomMetrics(
   return result.value;
 }
 
+// Playwright's own wait grants user activation, which can dismiss banners and change the layout.
+export async function waitForVisible(client: CDPSession, selector: string, timeoutMs = 30000): Promise<void> {
+  const expression = '[...document.querySelectorAll(' + JSON.stringify(selector)
+    + ')].some(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))';
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // A page load during the wait replaces the execution context and rejects this call.
+    const response = await client.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false }).catch(() => undefined);
+    if (response?.exceptionDetails) throw new Error('Invalid --wait-for selector: ' + selector);
+    if (response?.result.value === true) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error('No visible element matched --wait-for ' + selector + ' within ' + timeoutMs / 1000 + ' seconds');
+}
+
 async function readRenderedFonts(client: CDPSession, selector: string, dom: DomMetrics): Promise<void> {
   await client.send('DOM.enable');
   await client.send('CSS.enable');
@@ -935,9 +951,10 @@ export async function runVerify(contract: DesignContract, opts: VerifyOptions): 
       if (error.name !== 'TimeoutError') throw error;
       findings.push({ level: 'WARN', category: 'layout', message: 'Network remained active during capture' });
     });
+    const client = await page.context().newCDPSession(page);
+    if (opts.waitFor) await waitForVisible(client, opts.waitFor);
     if (waitMs > 0) await page.waitForTimeout(waitMs);
 
-    const client = await page.context().newCDPSession(page);
     await client.send('Animation.enable');
     await client.send('Animation.setPlaybackRate', { playbackRate: 0 });
     const dom = await extractDomMetrics(client, selector, opts.layerMap);

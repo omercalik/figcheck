@@ -66,7 +66,7 @@ node src/cli.ts verify "<frame-url>" --app "http://localhost:3010/view" --region
 node src/cli.ts verify "<frame-url>" --app "http://localhost:3010/view" --dynamic "Chart,123:789" --out .figcheck/review
 ```
 
-Use one visible, nonempty CSS target. The default selector is `body`. For `verify`, `--only` selects exactly one Figma layer. The enclosing frame sets the browser viewport. The selected layer sets the contract origin and reference PNG bounds. When the URL points directly to a panel, use `--viewport WIDTHxHEIGHT` for its containing screen. `--wait` adds a delay in milliseconds after the page settles (default 1500). Chromium takes DOM readings and screenshots without granting user activation. Finite animations advance to their end and looping animations are canceled inside this browser session. JavaScript timers and live data can still vary.
+Use one visible, nonempty CSS target. The default selector is `body`. For `verify`, `--only` selects exactly one Figma layer. The enclosing frame sets the browser viewport. The selected layer sets the contract origin and reference PNG bounds. When the URL points directly to a panel, use `--viewport WIDTHxHEIGHT` for its containing screen. `--wait` adds a delay in milliseconds after the page settles (default 1500). See [Waiting for data](#waiting-for-data) if the content arrives later. Chromium takes DOM readings and screenshots without granting user activation. Finite animations advance to their end and looping animations are canceled inside this browser session. JavaScript timers and live data can still vary.
 
 ### Explicit bindings
 
@@ -83,6 +83,19 @@ Keys can be layer IDs, full paths or unique names. The selector must identify on
 ```sh
 node src/cli.ts verify "<frame-url>" --app "http://localhost:3000" --selector "#report" --layer-map .figcheck/layers.json --out .figcheck/check
 ```
+
+### Waiting for data
+
+A fixed delay is too short if the backend answers slowly. Use `--wait-for <css>` to wait until at least one element that matches the selector is visible.
+
+```sh
+node src/cli.ts verify "<frame-url>" --app "http://localhost:3000" --selector "#report" --wait-for "#report .alarm-row" --out .figcheck/check
+```
+
+- Select an element that exists only after the data arrives, not a container that the page renders empty.
+- To wait for two elements, use `:has()`, for example `#report:has(.alarm-row):has(.chart)`. To wait for the third row, use `.alarm-row:nth-child(3)`.
+- The `--wait` delay starts after the element is visible. The wait does not grant user activation.
+- If no element is visible within 30 seconds, the command stops with exit code 2 and does not capture the page.
 
 ### Accepting known differences
 
@@ -101,7 +114,7 @@ node src/cli.ts verify "<frame-url>" --app "http://localhost:3000" --selector "#
 - Known failures keep the level `FAIL` and get `known: true`. `summary.fail` counts all failures. `baseline` contains the accepted run ID and the numbers of known and new failures. Recommendations omit known failures. Text output keeps known visual failures and omits the others. Use `--all-findings` to print them all.
 - The Figma file, frame, layer, design version, viewport and selector must match the baseline. A mismatch returns exit code 2. Pin the design with `--version`.
 - `--baseline` refuses `<out>/verify-report.json` because every run overwrites that file.
-- A capture before the data arrives shows new differences. Increase `--wait` or repeat the run when the page is ready.
+- A capture before the data arrives shows new differences. Use [`--wait-for`](#waiting-for-data) to prevent this.
 - A Figcheck update can change a rule or the text of an issue. Accept a new report after an update.
 
 ### DOM and layer reports

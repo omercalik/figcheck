@@ -11,7 +11,7 @@ const definitions = new Map([
   ['spec', [...scoped, 'contract', 'out', 'map', 'geometry']],
   ['diff', scoped],
   ['assets', [...scoped, 'out', 'icons-only']],
-  ['verify', [...scoped, 'app', 'selector', 'layer-map', 'out', 'wait', 'widths', 'viewport',
+  ['verify', [...scoped, 'app', 'selector', 'layer-map', 'out', 'wait', 'wait-for', 'widths', 'viewport',
     'all-findings', 'baseline', 'no-visual', 'max-diff', 'max-region-diff', 'region-size', 'regions', 'mask', 'dynamic']],
   ['cache', []],
 ]);

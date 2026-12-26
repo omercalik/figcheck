@@ -146,7 +146,7 @@ Usage:
   figcheck diff    <base-url> <target-url-or-nodeId> [--only <names>]
   figcheck assets  <figma-url> --out <dir> [--icons-only] [--only <names>]
   figcheck verify  <figma-url> --app <url> [--selector <css>] [--only <region>] [--viewport 1440x1024] [--layer-map <file.json>]
-                   [--out <dir>] [--widths 1366,1920,2560] [--wait 1500] [--no-visual] [--all-findings] [--max-diff 15]
+                   [--out <dir>] [--widths 1366,1920,2560] [--wait 1500] [--wait-for <css>] [--no-visual] [--all-findings] [--max-diff 15]
                    [--region-size 128] [--max-region-diff 15] [--regions <names,ids>] [--mask <names,ids>]
                    [--dynamic <names,ids>]  Classify changing content without masking pixels.
                    [--baseline <report.json>]  Fail only on differences that this accepted report does not contain.
@@ -454,6 +454,7 @@ async function main(): Promise<void> {
           appUrl, selector: strFlag(flags, 'selector'), outDir: dir, runId,
           widths: parseWidths(strFlag(flags, 'widths')),
           waitMs: numberFlag(flags, 'wait', 0, 300000),
+          waitFor: strFlag(flags, 'wait-for'),
           noVisual: boolFlag(flags, 'no-visual'),
           refresh, offline, version: entry.version, fromCache, maxDiff,
           baseline,

@@ -17,7 +17,8 @@ import { designViewport, selectDesign, selectDiffPairs } from '../src/regions.ts
 import { measureGroups } from '../src/group-analysis.ts';
 import { publicMessage, publicUrl } from '../src/usage-log.ts';
 import { visualRegions } from '../src/verification-run.ts';
-import { evaluateVerification, fetchCachedFigmaPng, formatVerifyReport, responsiveFindings, runVerify } from '../src/verify.ts';
+import { evaluateVerification, fetchCachedFigmaPng, formatVerifyReport, responsiveFindings, runVerify, waitForVisible, type VerifyReport } from '../src/verify.ts';
+import { chromium } from 'playwright-core';
 
 function temporaryDirectory(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'figcheck-regression-'));
@@ -596,6 +597,32 @@ test('DOM and image capture leave user activation and the visible target unchang
   assert.equal(result.visual?.sizeMismatch, false);
   assert.equal(result.status, 'passed');
   assert.ok(result.findings.some(f => f.category === 'responsive' && f.level === 'PASS'));
+});
+
+test('waiting for an element captures late data without user activation and stops when it stays hidden', async t => {
+  const contract = buildDesignContract('file', '1:2', { k: 'box', id: '1:2', name: 'Panel', w: 128, h: 64, kids: [
+    { k: 'txt', id: '1:3', name: 'Label', txt: 'Ready', t: '', fontFamily: 'Arial', fontSize: 12, fontWeight: 400, x: 0, y: 0, w: 40, h: 14 },
+  ] });
+  const html = `<style>body{margin:0}main{width:128px;height:64px;font:12px Arial}</style><main><p hidden>Hidden</p></main><script>
+    setTimeout(() => {
+      const row = document.createElement('span');
+      row.className = 'row';
+      row.textContent = navigator.userActivation.hasBeenActive ? 'Activated' : 'Ready';
+      document.querySelector('main').append(row);
+    }, 700);
+    </script>`;
+  const appUrl = 'data:text/html,' + encodeURIComponent(html);
+  const verify = (waitFor?: string) => runVerify(contract, { appUrl, selector: 'main', waitMs: 0, waitFor, noVisual: true, outDir: temporaryDirectory(t) });
+  const missing = (report: VerifyReport) => report.findings.flatMap(f => f.missingLabels ?? []);
+  assert.deepEqual(missing(await verify('.row')), []);
+  await assert.rejects(verify('p['), /Invalid --wait-for selector/);
+
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(appUrl);
+  const client = await page.context().newCDPSession(page);
+  await assert.rejects(waitForVisible(client, 'p', 300), /No visible element matched --wait-for p within 0.3 seconds/);
 });
 
 test('old version-like PNG filenames do not count as verified downloads', async t => {
