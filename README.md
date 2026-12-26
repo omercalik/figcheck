@@ -83,6 +83,7 @@ To check a single component, add `--only "Toolbar"` and point `--selector` at th
 | Exclude a region from the pixel score | `--mask "Avatar"` |
 | Check clipping and overflow at other widths | `--widths 390,768,1440` |
 | Inspect layout and styles without taking screenshots | `--no-visual` |
+| Fail only on differences that an accepted report does not contain | [`--baseline .figcheck/accepted/report.json`](docs/cli.md#accepting-known-differences) |
 
 The default pixel limit is 15% globally and in each 128 × 128 tile. Named regions use the same local limit. Set `--max-diff` and `--max-region-diff` independently to tune them. Use separate design frames for full visual checks at different breakpoints.
 
@@ -109,7 +110,7 @@ For automation, use the exit code from `verify`. The demo wrapper handles the ex
 
 | Exit | Meaning |
 | ---: | --- |
-| `0` | The comparison completed without failures. Warnings may remain. |
+| `0` | The comparison completed without failures, or without new ones when you use `--baseline`. Warnings may remain. |
 | `1` | The comparison completed and found differences. |
 | `2` | The comparison could not complete. Check inputs, access and dependencies. |
 

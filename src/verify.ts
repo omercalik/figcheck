@@ -15,6 +15,7 @@ import { comparePngBuffers, type NamedBox, type VisualDiffResult, type VisualOpt
 import { dynamicAreas } from './dynamic.ts';
 import { buildRecommendations, type Recommendation } from './recommendations.ts';
 import { pixelTargets, reviewPaintFindings } from './pixel-evidence.ts';
+import { applyBaseline, checkBaselineTarget } from './baseline.ts';
 import { publicUrl } from './usage-log.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -34,6 +35,7 @@ export interface VerifyOptions {
   fromCache?: boolean;
   layerMap?: Record<string, string>;
   dynamicRegions?: NamedBox[];
+  baseline?: VerifyReport;
 }
 
 export interface CheckFinding {
@@ -47,6 +49,7 @@ export interface CheckFinding {
   pixelReview?: string[];
   figmaId?: string;
   domSelector?: string;
+  known?: boolean;
 }
 
 export interface VerifyReport {
@@ -60,6 +63,7 @@ export interface VerifyReport {
   selector: string;
   viewport: { width: number; height: number };
   summary: { pass: number; warn: number; fail: number };
+  baseline?: { runId: string; known: number; new: number };
   findings: CheckFinding[];
   recommendations: Recommendation[];
   layerMatching?: LayerMatchReport;
@@ -901,6 +905,17 @@ export async function runVerify(contract: DesignContract, opts: VerifyOptions): 
   if (opts.version && contract.version && opts.version !== contract.version) throw new Error('Image and contract versions differ');
   const selector = opts.selector ?? 'body';
   const waitMs = opts.waitMs ?? 1500;
+  const target = {
+    source: {
+      version: opts.version || contract.version, frameId: contract.frameId, lastModified: contract.lastModified,
+      nodeFromCache: opts.fromCache,
+    },
+    fileKey: contract.fileKey,
+    nodeId: contract.nodeId,
+    selector,
+    viewport: contract.viewport,
+  };
+  if (opts.baseline) checkBaselineTarget(opts.baseline, target);
   fs.mkdirSync(opts.outDir, { recursive: true });
 
   const executablePath = findInstalledChromium();
@@ -987,6 +1002,7 @@ export async function runVerify(contract: DesignContract, opts: VerifyOptions): 
     await browser.close();
   }
 
+  const baseline = opts.baseline && applyBaseline(findings, visual, opts.baseline);
   const summary = {
     pass: findings.filter((f) => f.level === 'PASS').length,
     warn: findings.filter((f) => f.level === 'WARN').length,
@@ -995,18 +1011,13 @@ export async function runVerify(contract: DesignContract, opts: VerifyOptions): 
 
   const report: VerifyReport = {
     runId: opts.runId ?? randomUUID(),
-    status: summary.fail ? 'differences' : 'passed',
+    status: (baseline ? baseline.new : summary.fail) ? 'differences' : 'passed',
     completedAt: new Date().toISOString(),
-    source: {
-      version: opts.version || contract.version, frameId: contract.frameId, lastModified: contract.lastModified,
-      nodeFromCache: opts.fromCache, image: imageSource,
-    },
-    fileKey: contract.fileKey,
-    nodeId: contract.nodeId,
+    ...target,
+    source: { ...target.source, image: imageSource },
     appUrl: publicUrl(opts.appUrl),
-    selector,
-    viewport: contract.viewport,
     summary,
+    ...(baseline ? { baseline } : {}),
     findings,
     recommendations: buildRecommendations(contract, findings, layerMatching, visual),
     ...(layerMatching ? { layerMatching } : {}),
@@ -1024,6 +1035,9 @@ export function formatVerifyReport(report: VerifyReport, allFindings = false): s
     'Run ' + report.runId + ' | Design version ' + (report.source.version || 'unknown') + ' | PNG ' + (report.source.image ?? 'skipped'),
     '',
   ];
+  if (report.baseline) {
+    lines.splice(2, 0, 'Baseline ' + report.baseline.runId + ' | ' + report.baseline.known + ' known, ' + report.baseline.new + ' new FAIL');
+  }
   const counts = new Map<string, number>();
   const confidence = report.layerMatching?.summary.confidence;
   if (confidence) {
@@ -1053,6 +1067,7 @@ export function formatVerifyReport(report: VerifyReport, allFindings = false): s
     .map(m => [m.figmaId, m]));
   let skipped = 0;
   for (const f of report.findings) {
+    if (!allFindings && f.known && f.category !== 'visual') continue;
     if (!allFindings && f.level === 'FAIL' && (f.category === 'layer' || f.category === 'typography')) {
       const key = f.detail ?? f.category;
       const count = (counts.get(key) ?? 0) + 1;
@@ -1065,7 +1080,7 @@ export function formatVerifyReport(report: VerifyReport, allFindings = false): s
     const match = f.figmaId ? matches.get(f.figmaId) : undefined;
     const pixels = f.figmaId ? evidence.get(f.figmaId) : undefined;
     const details = [match?.confidence, pixels?.status].filter(Boolean).join(', ');
-    lines.push(`[${f.level}] (${f.category}) ${f.message}` + (details ? ' [' + details + ']' : ''));
+    lines.push(`[${f.level}${f.known ? ' known' : ''}] (${f.category}) ${f.message}` + (details ? ' [' + details + ']' : ''));
   }
   if (skipped) lines.push('See verify-report.json or use --all-findings for ' + skipped + ' additional failures.');
   return lines.join('\n');

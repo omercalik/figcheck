@@ -26,6 +26,7 @@ import { diffRawIr, formatDiff } from './diff.ts';
 import { buildDesignContract } from './contract.ts';
 import { formatVerifyReport, runVerify } from './verify.ts';
 import { appendUsageEntry, publicMessage, type UsageLogRecord } from './usage-log.ts';
+import { loadBaseline } from './baseline.ts';
 import { boolFlag, numberFlag, parseArgs, parseWidths, strFlag } from './options.ts';
 import { designViewport, regionKeys, selectDesign, selectDiffPairs } from './regions.ts';
 import { visualRegions, withVerificationRun } from './verification-run.ts';
@@ -148,12 +149,13 @@ Usage:
                    [--out <dir>] [--widths 1366,1920,2560] [--wait 1500] [--no-visual] [--all-findings] [--max-diff 15]
                    [--region-size 128] [--max-region-diff 15] [--regions <names,ids>] [--mask <names,ids>]
                    [--dynamic <names,ids>]  Classify changing content without masking pixels.
+                   [--baseline <report.json>]  Fail only on differences that this accepted report does not contain.
   Data options:    [--version <design-version>] [--refresh | --offline] (assets requires network)
   Selection:       [--no-collapse-chrome | --collapse <names>]
   figcheck cache   info | clear
 
 Verify writes a current verify-report.json and isolated artifacts in runs/<run-id>/.
-Exit codes: 0 completed, 1 design differences, 2 invalid input or execution error.
+Exit codes: 0 completed, 1 design differences (only new ones with --baseline), 2 invalid input or execution error.
 
 Environment:
   FIGMA_ACCESS_TOKEN  Read-only Figma Personal Access Token (env or Windows User env)
@@ -433,6 +435,7 @@ async function main(): Promise<void> {
 
       const outDir = strFlag(flags, 'out') || path.join(process.cwd(), '.figcheck-verify');
       const frameId = ref.nodeId;
+      const baseline = loadBaseline(strFlag(flags, 'baseline'), outDir);
       const report = await withVerificationRun(outDir, async (dir, runId) => {
         if (onlyList.length > 1) throw new Error('--only must select one Figma layer when verifying');
         const { entry, fromCache } = await fetchFigmaNode(ref.fileKey, frameId, fetchOptions);
@@ -453,6 +456,7 @@ async function main(): Promise<void> {
           waitMs: numberFlag(flags, 'wait', 0, 300000),
           noVisual: boolFlag(flags, 'no-visual'),
           refresh, offline, version: entry.version, fromCache, maxDiff,
+          baseline,
           layerMap: loadLayerMap(strFlag(flags, 'layer-map')),
           dynamicRegions: visualRegions(contract, strFlag(flags, 'dynamic')),
           visualOptions: {
@@ -470,10 +474,10 @@ async function main(): Promise<void> {
       logMeta.outputChars = formatted.length;
       const lm = report.layerMatching?.summary;
       logMeta.verification = {
-        ...report.summary, matched: lm?.matched, total: lm?.totalFigmaLayers, diffPercent: report.visual?.diffPercent,
+        ...report.summary, known: report.baseline?.known, matched: lm?.matched, total: lm?.totalFigmaLayers, diffPercent: report.visual?.diffPercent,
       };
-      flushLog(report.summary.fail ? 'differences' : 'ok');
-      if (report.summary.fail > 0) {
+      flushLog(report.status === 'differences' ? 'differences' : 'ok');
+      if (report.status === 'differences') {
         process.exitCode = 1;
       }
       return;

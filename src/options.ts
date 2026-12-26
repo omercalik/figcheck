@@ -12,7 +12,7 @@ const definitions = new Map([
   ['diff', scoped],
   ['assets', [...scoped, 'out', 'icons-only']],
   ['verify', [...scoped, 'app', 'selector', 'layer-map', 'out', 'wait', 'widths', 'viewport',
-    'all-findings', 'no-visual', 'max-diff', 'max-region-diff', 'region-size', 'regions', 'mask', 'dynamic']],
+    'all-findings', 'baseline', 'no-visual', 'max-diff', 'max-region-diff', 'region-size', 'regions', 'mask', 'dynamic']],
   ['cache', []],
 ]);
 

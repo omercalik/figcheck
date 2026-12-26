@@ -11,7 +11,7 @@ export interface UsageLogRecord {
   outputChars?: number;
   changes?: number;
   assets?: { unique: number; references: number };
-  verification?: { pass: number; warn: number; fail: number; matched?: number; total?: number; diffPercent?: number };
+  verification?: { pass: number; warn: number; fail: number; known?: number; matched?: number; total?: number; diffPercent?: number };
 }
 
 const REPORT_HEADER = `# figcheck usage report
@@ -109,7 +109,8 @@ export function appendUsageEntry(record: UsageLogRecord, reportPath = defaultRep
   if (result) {
     const layers = result.total === undefined ? '' : ` · layers: ${result.matched}/${result.total}`;
     const visual = result.diffPercent === undefined ? '' : ` · visual diff: ${result.diffPercent}%`;
-    lines.push(`- verify summary: ${result.pass} PASS, ${result.warn} WARN, ${result.fail} FAIL${layers}${visual}`);
+    const known = result.known === undefined ? '' : ` (${result.known} known)`;
+    lines.push(`- verify summary: ${result.pass} PASS, ${result.warn} WARN, ${result.fail} FAIL${known}${layers}${visual}`);
   }
 
   lines.push('- [ ] _commentary pending: what it was for, what genuinely helped, missing features, surprises/errors_');

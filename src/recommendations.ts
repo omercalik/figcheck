@@ -87,7 +87,7 @@ export function buildRecommendations(
   }
 
   for (const [index, finding] of findings.entries()) {
-    if (finding.level !== 'FAIL' && !finding.pixelReview) continue;
+    if (finding.known || (finding.level !== 'FAIL' && !finding.pixelReview)) continue;
     for (const id of finding.missingLayerIds ?? [finding.figmaId]) {
       const component = componentFor(id ? layers.get(id) : undefined);
       const match = id ? matches.get(id) : undefined;

@@ -84,6 +84,26 @@ Keys can be layer IDs, full paths or unique names. The selector must identify on
 node src/cli.ts verify "<frame-url>" --app "http://localhost:3000" --selector "#report" --layer-map .figcheck/layers.json --out .figcheck/check
 ```
 
+### Accepting known differences
+
+An approved screen can still differ from its design frame. Use `--baseline <report.json>` to accept the differences in one completed report. The command then fails only on new differences.
+
+```sh
+node src/cli.ts verify "<frame-url>" --app "http://localhost:3000" --selector "#report" --version <id> --out .figcheck/check --baseline .figcheck/accepted/report.json
+```
+
+1. Run `verify` without `--baseline` and review every failure.
+2. Copy `<out>/runs/<run-id>/verify-report.json` to a private path, for example `.figcheck/accepted/report.json`.
+3. Add `--baseline` with that path to later runs. Use the same test data and UI state.
+
+- A layer, style or text failure is known only if the baseline has the same issue with the same values on the same layer. A changed value is a new difference, including a smaller one. Generated class names in selectors have no effect.
+- A failed tile, named region or global score is known if it is at most 5 percentage points above the baseline value. The same margin applies if that area passed in the baseline. It allows for moving content between captures, so a smaller increase stays undetected.
+- Known failures keep the level `FAIL` and get `known: true`. `summary.fail` counts all failures. `baseline` contains the accepted run ID and the numbers of known and new failures. Recommendations omit known failures. Text output keeps known visual failures and omits the others. Use `--all-findings` to print them all.
+- The Figma file, frame, layer, design version, viewport and selector must match the baseline. A mismatch returns exit code 2. Pin the design with `--version`.
+- `--baseline` refuses `<out>/verify-report.json` because every run overwrites that file.
+- A capture before the data arrives shows new differences. Increase `--wait` or repeat the run when the page is ready.
+- A Figcheck update can change a rule or the text of an issue. Accept a new report after an update.
+
 ### DOM and layer reports
 
 - `layerMatching.matches` contains unique DOM matches. Automatic matches use text, structure, geometry, accessible names and nearby matched parents. `combinedText` records direct labels rendered by their own control. A separate text element is unnecessary for these checks.
@@ -130,8 +150,8 @@ Read `<out>/verify-report.json` for the current status, run ID and `artifactDir`
 
 | Exit | Meaning |
 | ---: | --- |
-| 0 | Command completed. Verification had no failing checks. |
-| 1 | Verification completed with design differences. |
+| 0 | Command completed. Verification had no failing checks, or no new ones with `--baseline`. |
+| 1 | Verification completed with design differences. With `--baseline`, at least one is new. |
 | 2 | Invalid input, missing references, incomplete asset export or an execution error. |
 
 ## Cache and reproducibility
