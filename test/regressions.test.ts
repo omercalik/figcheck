@@ -20,6 +20,9 @@ import { visualRegions } from '../src/verification-run.ts';
 import { evaluateVerification, fetchCachedFigmaPng, formatVerifyReport, responsiveFindings, runVerify, waitForVisible, type VerifyReport } from '../src/verify.ts';
 import { chromium } from 'playwright-core';
 
+// Linux runners have no Arial. Chromium renders it as Liberation Sans there.
+const systemFont = process.platform === 'linux' ? 'Liberation Sans' : 'Arial';
+
 function temporaryDirectory(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'figcheck-regression-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -35,7 +38,7 @@ function design(x = 0, offset = 12, width = 320): FigmaNode {
       absoluteBoundingBox: { x: x + offset, y: x + 20, width, height: 100 },
       children: [{
         id: '1:3', name: 'Title', type: 'TEXT', characters: 'Save',
-        style: { fontFamily: 'Arial', fontSize: 12, fontWeight: 400 },
+        style: { fontFamily: systemFont, fontSize: 12, fontWeight: 400 },
         absoluteBoundingBox: { x: x + offset + 8, y: x + 28, width: 40, height: 16 },
       }],
     }],
@@ -525,7 +528,7 @@ test('scoped CLI checks the desktop panel and publishes isolated failure reports
   const fileKey = 'fixtureFileKey';
   const document = design();
   fs.writeFileSync(path.join(rootCache, fileKey + '__1_1-full.json'), JSON.stringify({ document, version: '42' }));
-  const html = '<style>body{margin:0}main{width:320px;height:100px} @media(max-width:600px){main{width:150px}} span{display:block;padding:8px;font:12px Arial}</style><main><span>Save</span></main>';
+  const html = '<style>body{margin:0}main{width:320px;height:100px} @media(max-width:600px){main{width:150px}} span{display:block;padding:8px;font:12px ' + systemFont + '}</style><main><span>Save</span></main>';
   const url = 'data:text/html,' + encodeURIComponent(html);
   const run = (target: string) => spawnSync(process.execPath, ['src/cli.ts', 'verify', fileKey + ':1:1',
     '--app', url, '--selector', target, '--only', 'Panel', '--out', dir, '--offline', '--no-visual', '--wait', '0'],

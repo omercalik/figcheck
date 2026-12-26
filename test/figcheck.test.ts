@@ -14,6 +14,9 @@ import { comparePngBuffers } from '../src/png-diff.ts';
 import { appendUsageEntry } from '../src/usage-log.ts';
 import { cacheAvailable, clearCache, getCacheDir, type FigmaNode } from '../src/figma-api.ts';
 
+// Linux runners have no Arial. Chromium renders it as Liberation Sans there.
+const systemFont = process.platform === 'linux' ? 'Liberation Sans' : 'Arial';
+
 function makeSlotRow(id: string, num: string, title: string): FigmaNode {
   return {
     id,
@@ -290,12 +293,12 @@ test('browser verifies the selected region, visible controls and visual threshol
     body { margin: 0 }
     input { width: 90px }
     main { width: 200px; height: 100px; background: white }
-    select, input { font: 12px Arial }
+    select, input { font: 12px ${systemFont} }
     span { position: absolute; clip: rect(0,0,0,0); width: 1px; height: 1px; overflow: hidden }
   </style><main><select><option>One</option><option>Two</option></select>
   <input value="Save"><span>Hidden</span></main><aside hidden></aside>`;
   const opts = { appUrl: 'data:text/html,' + encodeURIComponent(html), selector: 'main', waitMs: 0, offline: true, outDir: dir };
-  const label = { k: 'txt' as const, name: 'Label', id: '1', txt: 'Save', t: 'Arial 12 w400', fontFamily: 'Arial', fontSize: 12, fontWeight: 400 };
+  const label = { k: 'txt' as const, name: 'Label', id: '1', txt: 'Save', t: systemFont + ' 12 w400', fontFamily: systemFont, fontSize: 12, fontWeight: 400 };
   const contract = buildDesignContract('file', '1:2', {
     k: 'box', id: '1:2', name: 'Panel', w: 200, h: 100,
     kids: [label, { ...label, id: '2', txt: 'One' }],
@@ -443,7 +446,7 @@ test('browser 1-to-1 layer matching verifies nested containers, styled buttons, 
             characters: 'Edit List',
             absoluteBoundingBox: { x: 144, y: 68, width: 80, height: 20 },
             fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }],
-            style: { fontFamily: 'Arial', fontSize: 16, fontWeight: 700 },
+            style: { fontFamily: systemFont, fontSize: 16, fontWeight: 700 },
           },
         ],
       },
@@ -467,7 +470,7 @@ test('browser 1-to-1 layer matching verifies nested containers, styled buttons, 
             characters: 'Apply',
             absoluteBoundingBox: { x: 124, y: 108, width: 60, height: 20 },
             fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }],
-            style: { fontFamily: 'Arial', fontSize: 14, fontWeight: 700 },
+            style: { fontFamily: systemFont, fontSize: 14, fontWeight: 700 },
           },
         ],
       },
@@ -482,14 +485,14 @@ test('browser 1-to-1 layer matching verifies nested containers, styled buttons, 
     * { box-sizing: border-box; margin: 0; }
     #panel {
       width: 320px; height: 140px; padding: 12px; background: #141414;
-      display: flex; flex-direction: column; gap: 8px; font-family: Arial;
+      display: flex; flex-direction: column; gap: 8px; font-family: ${systemFont};
     }
     #hdr { height: 32px; display: flex; align-items: center; gap: 8px; }
     #logo { width: 24px; height: 24px; display: block; flex: none; }
     #title { color: #ffffff; font-size: 16px; font-weight: 700; line-height: 20px; }
     #apply-btn {
       width: 120px; height: 32px; padding: 6px 12px; border: 0; border-radius: 6px;
-      background: #155e75; color: #ffffff; font: 700 14px/20px Arial; text-align: left;
+      background: #155e75; color: #ffffff; font: 700 14px/20px ${systemFont}; text-align: left;
     }
   </style>
   <section id="panel">
